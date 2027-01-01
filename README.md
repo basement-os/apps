@@ -4,9 +4,12 @@ Apps with GPU support for [Basement OS](https://github.com/basement-os/os). The 
 
 | App | NVIDIA | AMD | Intel | Processor |
 | --- | --- | --- | --- | --- |
+| Models | yes | yes | yes (speech: processor) | yes |
 | Ollama | yes | yes | no | yes |
 | Faster Whisper | yes | no | no | yes |
 | Open WebUI | not needed | not needed | not needed | yes |
+
+**Models** is the easiest start: it lists models from Hugging Face, runs them for language, images and speech, and sets them up in Home Assistant. Ollama and Faster Whisper are for those who prefer the original programs.
 
 ## Format
 

@@ -28,6 +28,27 @@ jobs:
           for config in sorted(Path(".").glob("*/config.yaml")):
               app = Manifest.load(config.parent, "basement")
               assert not app.issues(), (config, app.issues())
+              if app.needs_build:
+                  continue
               for vendor in (None, "nvidia", "amd", "intel"):
                   print(app.image(app.version, vendor))
           PY
+  models:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: models
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt pytest pytest-asyncio ruff
+      - run: ruff check .
+      - run: pytest
+      - run: docker build --tag models .
+      - name: Start the app
+        run: |
+          docker run --detach --name models --volume /tmp/data:/data models
+          for _ in $(seq 30); do docker exec models python -c "import urllib.request as u; print(u.urlopen('http://localhost:8099/api/state').read(200))" && exit 0; sleep 1; done
+          docker logs models; exit 1

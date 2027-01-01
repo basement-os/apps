@@ -1,0 +1,3 @@
+# Settings that only Basement OS reads. Format: https://github.com/basement-os/agent
+gpu:
+  default: true

@@ -1,0 +1,27 @@
+name: Models
+version: 1.0.0
+slug: models
+description: Browse Hugging Face and run models for language, images and speech in Home Assistant
+url: https://github.com/basement-os/apps/tree/main/models
+arch: [amd64]
+init: true
+startup: services
+homeassistant: 2026.1.0
+ingress: true
+ingress_port: 8099
+ingress_stream: true
+panel_icon: mdi:brain
+panel_title: Models
+ports:
+  11435/tcp: 11435
+  10310/tcp: 10310
+ports_description:
+  11435/tcp: Ollama and OpenAI API
+  10310/tcp: Speech (Wyoming)
+discovery: [ollama, wyoming]
+timeout: 30
+backup_exclude: ["*/models", "*/engines"]
+options: {}
+schema:
+  huggingface_token: password?
+  api_key: password?

@@ -1,0 +1,10 @@
+configuration:
+  huggingface_token:
+    name: Hugging Face token
+    description: Only needed for models whose terms you have to accept first, such as some by Meta or Google. A token with read access is enough.
+  api_key:
+    name: API key
+    description: Protects the API on port 11435. Home Assistant receives the key automatically. Without a key everybody in your network can use the models.
+network:
+  11435/tcp: Ollama and OpenAI API
+  10310/tcp: Speech (Wyoming)
