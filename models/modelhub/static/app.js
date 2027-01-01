@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 const DE = {
-  "My models": "Meine Modelle", "Discover": "Entdecken", "Language": "Sprache", "Text": "Text", "Text and images": "Text und Bilder",
+  "Menu": "Menü", "My models": "Meine Modelle", "Discover": "Entdecken", "Language": "Sprache", "Text": "Text", "Text and images": "Text und Bilder",
   "Speech to text": "Sprache erkennen", "Text to speech": "Sprache ausgeben", "Embeddings": "Embeddings",
   "No models yet": "Noch keine Modelle", "Find a model and press Install. Home Assistant offers it right afterwards.": "Suche ein Modell und wähle Installieren. Home Assistant bietet es danach direkt an.",
   "Discover models": "Modelle entdecken", "Disk": "Datenträger", "free": "frei", "Other apps": "Andere Apps", "No GPU. Models run on the processor.": "Keine GPU. Modelle laufen auf dem Prozessor.",
@@ -50,6 +50,34 @@ const FITS = { gpu: ["good", "fits on the GPU"], partly: ["warn", "slower, partl
 const STATES = { stored: "", loading: "warn", ready: "good", working: "good" };
 const view = { tab: "models", kind: "llm", sort: "recommended", text: "", language: german ? "de" : "en", found: null };
 let state = null;
+
+// On phones Home Assistant puts a bar above apps that is lower than on its other pages. This page brings its own instead.
+let narrow = null;
+const tell = (message) => parent.postMessage(message, "*");
+const ask = (own) => tell({ type: "home-assistant/subscribe-properties", kioskMode: own, handleSafeArea: own });
+if (parent !== window) {
+  $("menu").setAttribute("aria-label", t("Menu"));
+  $("menu").addEventListener("click", () => tell({ type: "home-assistant/toggle-menu" }));
+  addEventListener("message", ({ source, data }) => {
+    if (source !== parent || data?.type !== "home-assistant/properties") return;
+    const root = document.documentElement;
+    if (data.narrow !== narrow) {
+      narrow = data.narrow;
+      tell({ type: "home-assistant/unsubscribe-properties" });
+      ask(narrow);
+      $("bar").hidden = !narrow;
+      try {
+        const theme = getComputedStyle(parent.document.documentElement);
+        root.style.setProperty("--bar", theme.getPropertyValue("--app-header-background-color"));
+        root.style.setProperty("--bar-text", theme.getPropertyValue("--app-header-text-color"));
+      } catch { /* other origin */ }
+    }
+    for (const side of ["top", "right", "bottom", "left"]) {
+      root.style.setProperty(`--${side}`, (narrow && data.safeAreaInsets?.[side]) || "0px");
+    }
+  });
+  ask(false);
+}
 let searches = 0;
 
 const toast = (text) => { const box = $("toast"); box.textContent = text; box.className = "show"; clearTimeout(box.timer); box.timer = setTimeout(() => { box.className = ""; }, 4500); };
