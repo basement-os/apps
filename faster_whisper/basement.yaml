@@ -1,0 +1,12 @@
+gpu:
+  nvidia:
+    image: lscr.io/linuxserver/faster-whisper:{version}-gpu
+option_environment:
+  WHISPER_MODEL: model
+  WHISPER_LANG: language
+  WHISPER_BEAM: beam_size
+discovery:
+  wyoming:
+    port: 10300
+    config:
+      uri: tcp://{host}:10300

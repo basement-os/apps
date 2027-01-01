@@ -1,0 +1,33 @@
+name: Test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: basement-os/agent
+          path: .agent
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install aiohttp PyYAML zeroconf
+      - name: Read every app and look up its images
+        env:
+          PYTHONPATH: .agent
+        run: |
+          python - <<'PY' | sort -u | while read -r image; do echo "$image"; docker manifest inspect "$image" > /dev/null; done
+          from pathlib import Path
+          from basement_agent.manifest import Manifest
+          for config in sorted(Path(".").glob("*/config.yaml")):
+              app = Manifest.load(config.parent, "basement")
+              assert not app.issues(), (config, app.issues())
+              for vendor in (None, "nvidia", "amd", "intel"):
+                  print(app.image(app.version, vendor))
+          PY

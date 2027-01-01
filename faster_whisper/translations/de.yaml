@@ -1,0 +1,10 @@
+configuration:
+  model:
+    name: Modell
+    description: Etwa tiny-int8, base-int8, small-int8, medium-int8, large-v3 oder turbo. Mit "auto" entscheidet die Hardware.
+  language:
+    name: Sprache
+    description: Kürzel der gesprochenen Sprache, etwa de oder en. Mit "auto" erkennt das Modell die Sprache, das dauert länger.
+  beam_size:
+    name: Suchbreite
+    description: Höhere Werte sind genauer und langsamer. Mit 0 gilt die automatische Auswahl.

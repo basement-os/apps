@@ -1,0 +1,8 @@
+# Settings that only Basement OS reads. Format: https://github.com/basement-os/agent
+gpu:
+  amd:
+    image: docker.io/ollama/ollama:{version}-rocm
+option_environment:
+  OLLAMA_KEEP_ALIVE: keep_alive
+  OLLAMA_CONTEXT_LENGTH: context_length
+  OLLAMA_NUM_PARALLEL: parallel

@@ -1,0 +1,24 @@
+name: Faster Whisper (GPU)
+version: 3.13.0
+slug: faster_whisper
+description: Speech to text for Home Assistant voice assistants, on NVIDIA GPUs or the processor
+url: https://github.com/linuxserver/docker-faster-whisper
+arch: [amd64, aarch64]
+image: lscr.io/linuxserver/faster-whisper
+init: false
+startup: services
+ports:
+  10300/tcp: 10300
+ports_description:
+  10300/tcp: Wyoming protocol
+map:
+  - type: data
+    path: /config
+options:
+  model: auto
+  language: auto
+  beam_size: 0
+schema:
+  model: str
+  language: str
+  beam_size: int(0,20)

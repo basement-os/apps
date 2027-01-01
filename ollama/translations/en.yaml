@@ -1,0 +1,10 @@
+configuration:
+  keep_alive:
+    name: Keep model loaded
+    description: How long a model stays in the memory of the GPU after the last request, such as 30s, 5m or 24h. -1 keeps it loaded.
+  context_length:
+    name: Context length
+    description: Number of tokens a model can take into account. Home Assistant needs 8192 or more for many exposed entities.
+  parallel:
+    name: Parallel requests
+    description: Every parallel request needs additional memory. Leave empty for the default.

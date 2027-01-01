@@ -1,0 +1,25 @@
+name: Ollama
+version: 0.40.26
+slug: ollama
+description: Runs language models on your own hardware
+url: https://ollama.com
+arch: [amd64, aarch64]
+image: docker.io/ollama/ollama
+init: false
+startup: services
+ports:
+  11434/tcp: 11434
+ports_description:
+  11434/tcp: Ollama API
+map:
+  - type: data
+    path: /root/.ollama
+environment:
+  OLLAMA_HOST: 0.0.0.0:11434
+options:
+  keep_alive: 5m
+  context_length: 8192
+schema:
+  keep_alive: match(^(-1|\d+[smh]?)$)
+  context_length: int(1024,1048576)
+  parallel: int(1,16)?

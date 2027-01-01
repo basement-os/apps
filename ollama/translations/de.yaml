@@ -1,0 +1,10 @@
+configuration:
+  keep_alive:
+    name: Modell geladen halten
+    description: Wie lange ein Modell nach der letzten Anfrage im Speicher der GPU bleibt, etwa 30s, 5m oder 24h. Mit -1 bleibt es dauerhaft geladen.
+  context_length:
+    name: Kontextlänge
+    description: Anzahl der Token, die ein Modell berücksichtigen kann. Bei vielen freigegebenen Entitäten braucht Home Assistant mindestens 8192.
+  parallel:
+    name: Parallele Anfragen
+    description: Jede parallele Anfrage belegt zusätzlichen Speicher. Leer bedeutet Vorgabe.

@@ -1,0 +1,19 @@
+name: Open WebUI
+version: 0.14.3
+slug: open_webui
+description: Chat interface for Ollama and other language models
+url: https://openwebui.com
+arch: [amd64, aarch64]
+image: ghcr.io/open-webui/open-webui
+init: false
+webui: http://[HOST]:[PORT:8080]
+ports:
+  8080/tcp: 3000
+ports_description:
+  8080/tcp: Web interface
+map:
+  - type: data
+    path: /app/backend/data
+options: {}
+schema:
+  ollama_url: url?
