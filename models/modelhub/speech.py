@@ -18,6 +18,8 @@ from wyoming.tts import Synthesize, SynthesizeChunk, SynthesizeStart, Synthesize
 
 from .engines import EngineError
 from .scheduler import Busy
+from .spoken import write_out
+from .voices import SNAC, ask_llama, ask_orpheus, voices
 
 LOG = logging.getLogger(__name__)
 # Languages of Whisper that Home Assistant offers
@@ -78,11 +80,30 @@ class Speech:
         LOG.info("%s: %.1f s of speech in %.2f s", model["id"], result["duration"], time.monotonic() - begin)
         return result
 
+    def voices(self, model: dict) -> list[str]:
+        return voices(model, self.library.recordings.names())
+
+    def resolve(self, name: str) -> tuple[dict | None, str, str]:
+        """Model, voice and language of a name such as 'lfm3-omni-2b@female@de'."""
+        model_id, _, rest = name.partition("@")
+        voice, _, language = rest.partition("@")
+        return self.library.find(model_id, "tts"), voice, language
+
     async def speak(
-        self, model: dict, text: str, speed: float | None = None, speaker: str | None = None
+        self,
+        model: dict,
+        text: str,
+        speed: float | None = None,
+        speaker: str | None = None,
+        voice: str = "",
+        language: str = "",
     ) -> AsyncIterator[tuple[int, bytes]]:
         text = MARKUP.sub(lambda m: m[1] or "", text).strip()
         if not text:
+            return
+        if "engine" in model["meta"]:
+            async for part in self._perform(model, text, voice, language):
+                yield part
             return
         settings = model["settings"]
         number = int(speaker) if speaker and speaker.isdigit() else settings["speaker"]
@@ -102,6 +123,41 @@ class Speech:
                 rest = part[len(part) // 2 * 2 :]  # a sample has two bytes
                 if part := part[: len(part) // 2 * 2]:
                     yield rate, part
+
+    async def _perform(self, model: dict, text: str, voice: str, language: str) -> AsyncIterator[tuple[int, bytes]]:
+        """A language model speaks, one sentence after the other."""
+        settings, known, names = model["settings"], model["meta"]["languages"], self.voices(model)
+        language = re.split(r"[-_]", language)[0].lower()
+        language = next((x for x in (language, settings["language"]) if x in known), known[0])
+        voice = next((x for x in (voice, settings["voice"]) if x in names), names[0] if names else "")
+        if not voice:
+            raise EngineError("This model needs a recording of a voice. Add one in its settings.")
+        sentences = Sentences()
+        async with self.scheduler.use(model) as instance:
+            begin, seconds = time.monotonic(), 0.0
+            for sentence in [*sentences.add(text), *sentences.finish()]:
+                if not re.search(r"\w", sentence):
+                    continue
+                sentence = write_out(sentence, language)
+                if model["meta"]["engine"] == "orpheus":
+                    snac = next(f["path"] for f in model["files"] if f.get("repo") == SNAC)
+                    path = self.library.files / model["folder"] / snac
+                    parts = ask_orpheus(self.session, instance.url, sentence, voice, path, TIMEOUT)
+                else:
+                    recordings = self.library.recordings
+                    parts = ask_llama(self.session, instance.url, sentence, language, voice, recordings, TIMEOUT)
+                rest = b""
+                async for rate, part in parts:
+                    part = rest + part
+                    rest = part[len(part) // 2 * 2 :]
+                    if part := part[: len(part) // 2 * 2]:
+                        if not seconds:
+                            LOG.info("%s: first sound after %.2f s", model["id"], time.monotonic() - begin)
+                        seconds += len(part) / 2 / rate
+                        yield rate, part
+            if not seconds:
+                raise EngineError("The text could not be spoken.")
+            instance.speed = seconds / max(0.001, time.monotonic() - begin)
 
     def info(self) -> Info:
         def common(model: dict) -> dict:
@@ -135,10 +191,20 @@ class Speech:
             for m in ready
             if m["kind"] == "stt"
         ]
-        voices = [TtsVoice(**common(m), languages=m["meta"]["languages"]) for m in ready if m["kind"] == "tts"]
+        offered = []
+        for model in (m for m in ready if m["kind"] == "tts"):
+            if "engine" not in model["meta"]:
+                offered.append(TtsVoice(**common(model), languages=model["meta"]["languages"]))
+                continue
+            # Home Assistant only sends the name of a voice, so the name contains the language.
+            for voice in self.voices(model):
+                title = model["title"] + ("" if voice == "default" else f": {voice}")
+                for language in model["meta"]["languages"]:
+                    name = f"{model['id']}@{voice}@{language}"
+                    offered.append(TtsVoice(**common(model) | {"name": name, "description": title}, languages=[language]))
         return Info(
             asr=[AsrProgram(**program, models=listeners)] if listeners else [],
-            tts=[TtsProgram(**program, voices=voices, supports_synthesize_streaming=True)] if voices else [],
+            tts=[TtsProgram(**program, voices=offered, supports_synthesize_streaming=True)] if offered else [],
         )
 
 
@@ -224,21 +290,21 @@ class Handler(AsyncEventHandler):
 
     async def _say(self, text: str) -> None:
         library, voice = self.speech.library, self._voice
-        model = library.find(voice.name, "tts") if voice and voice.name else None
+        model, name, language = self.speech.resolve(voice.name) if voice and voice.name else (None, "", "")
+        language = language or (voice.language if voice and voice.language else "")
         if not model and voice and voice.language:
-            wanted = voice.language.replace("-", "_").lower()
-            model = next(
-                (
-                    m
-                    for m in library.models.values()
-                    if m["kind"] == "tts" and m["meta"]["languages"][0].lower().startswith(wanted[:2])
-                ),
-                None,
+            code = re.split(r"[-_]", voice.language)[0].lower()
+            speakers = [m for m in library.models.values() if m["kind"] == "tts"]
+            model = max(
+                (m for m in speakers if code in {x.split("_")[0].lower() for x in m["meta"]["languages"]}),
+                key=lambda m: m["settings"]["priority"],
+                default=None,
             )
         model = model or library.default("tts")
         if not model:
             raise EngineError("No voice is installed.")
-        async for rate, part in self.speech.speak(model, text, speaker=voice.speaker if voice else None):
+        speaker = voice.speaker if voice else None
+        async for rate, part in self.speech.speak(model, text, speaker=speaker, voice=name, language=language):
             if not self._started:
                 self._started = True
                 await self.write_event(AudioStart(rate=rate, width=2, channels=1).event())

@@ -61,7 +61,7 @@ async def preload(library: Library, scheduler: Scheduler, failed: dict[str, str]
             failed[model["id"]] = str(err)
 
 
-async def announce(library: Library, changes: Changes, session: aiohttp.ClientSession, api_key: str) -> None:
+async def announce(library: Library, speech: Speech, changes: Changes, session: aiohttp.ClientSession, api_key: str) -> None:
     """Tell Home Assistant which models exist, again after every change."""
     token, host = os.environ.get("SUPERVISOR_TOKEN"), os.environ.get("HOSTNAME", "localhost")
     if not token:
@@ -86,12 +86,12 @@ async def announce(library: Library, changes: Changes, session: aiohttp.ClientSe
                     ],
                 }
             }
-            if speech := [
-                f"{m['id']}/{m['settings']['priority']}/{m['settings']['language']}"
+            if talking := [
+                "/".join(map(str, (m["id"], m["settings"]["priority"], m["settings"]["language"], *speech.voices(m))))
                 for m in models
                 if m["kind"] in ("stt", "tts")
             ]:
-                wanted["wyoming"] = {"uri": f"tcp://{host}:{WYOMING_PORT}", "models": sorted(speech)}
+                wanted["wyoming"] = {"uri": f"tcp://{host}:{WYOMING_PORT}", "models": sorted(talking)}
             for service, config in wanted.items():
                 if sent.get(service) == config:
                     continue
@@ -132,7 +132,7 @@ async def run() -> None:
         scheduler = Scheduler(launcher.start, gpu.free, launcher.need, changes, models=library.models)
         speech = Speech(library, scheduler, session)
         failed: dict[str, str] = {}
-        panel = Panel(library, scheduler, launcher, engines, gpu, changes, failed)
+        panel = Panel(library, scheduler, launcher, engines, gpu, changes, failed, speech)
         api = Inference(library, scheduler, speech, session, api_key)
         runners = []
         for app, port in ((api.application(), API_PORT), (panel.application(), PANEL_PORT)):
@@ -153,7 +153,7 @@ async def run() -> None:
                     LOG.exception("Error while looking after the models")
                 await asyncio.sleep(5)
 
-        tasks = [asyncio.create_task(maintain()), asyncio.create_task(announce(library, changes, session, api_key))]
+        tasks = [asyncio.create_task(maintain()), asyncio.create_task(announce(library, speech, changes, session, api_key))]
         LOG.info("Ready")
         await stopped.wait()
         for task in tasks:

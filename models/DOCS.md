@@ -16,9 +16,32 @@ On Basement OS, language models appear as conversation agents and AI tasks witho
 | Text and images | GGUF with image encoder | NVIDIA, AMD, Intel, processor | AI tasks with pictures of cameras |
 | Speech to text | CTranslate2 (faster-whisper) | NVIDIA, processor | Voice assistants |
 | Text to speech | Piper | processor | Voice assistants, announcements |
+| Text to speech | LFM3-Omni, Chatterbox, Qwen3-TTS, Orpheus (GGUF) | NVIDIA, AMD, Intel, processor | More natural voices |
 | Embeddings | GGUF | NVIDIA, AMD, Intel, processor | Other programs |
 
 Only models marked **controls devices** can switch devices in Home Assistant.
+
+Some repositories contain one model per language. The app then recommends the newest one in the language of your Home Assistant and shows the file name of every version.
+
+## Voices
+
+| Model | Languages | Voices | License |
+| --- | --- | --- | --- |
+| Piper | more than 40, one per voice | one or several per file | differs, see the voice |
+| LFM3-Omni 2B | 18 | female, male | LFM Open License |
+| Chatterbox Multilingual | 23 | one, or your recording | MIT |
+| Chatterbox Turbo | English | one, or your recording | MIT |
+| Qwen3-TTS 1.7B | 10 | your recording | Apache 2.0 |
+| Orpheus 3B Deutsch | German | 19 | Llama 3.2 Community License |
+| Orpheus 3B English | English | 8 | Apache 2.0 |
+
+Piper needs no GPU and answers at once. The others sound more natural and should run on a GPU, except LFM3-Omni, which is also usable on a fast processor.
+
+Home Assistant shows every combination of language and voice under **Settings > Voice assistants**. The language and the voice in the settings of a model apply when Home Assistant does not name any. **Listen** in the same place lets you try a voice.
+
+For a voice of your own, open the settings of a model that supports it and add an audio file with 5 to 15 seconds of clear speech. Only use voices of people who agreed. The recordings stay on your computer and are part of the backups.
+
+The app writes numbers, times and units as words in German and English, because these models misread digits.
 
 ## Memory and priority
 

@@ -392,12 +392,16 @@ class Inference:
 
     async def v1_speak(self, request):
         data = await request.json()
-        model = self.library.find(str(data.get("voice") or data.get("model") or ""), "tts") or self._model("", "tts")
+        wanted = str(data.get("voice") or "")
+        model, voice, language = self.speech.resolve(wanted)
+        if not model:  # the name of a voice alone
+            model, voice = self.library.find(str(data.get("model") or ""), "tts") or self._model("", "tts"), wanted
+        language = language or str(data.get("language") or "")
         kind = data.get("response_format", "wav")
         if kind not in ("wav", "pcm"):
             raise Failure("response_format must be wav or pcm", 400)
         response = None
-        async for rate, part in self.speech.speak(model, data["input"], data.get("speed")):
+        async for rate, part in self.speech.speak(model, data["input"], data.get("speed"), voice=voice, language=language):
             if response is None:
                 response = web.StreamResponse(headers={"Content-Type": "audio/wav" if kind == "wav" else "audio/pcm"})
                 await response.prepare(request)
@@ -426,14 +430,14 @@ async def error_text(response: aiohttp.ClientResponse) -> str:
         return text[:500]
 
 
-def wav_header(rate: int) -> bytes:
+def wav_header(rate: int, size: int = 0x7FFFFFFF - 36) -> bytes:
     """The length is unknown while speaking, so it is set to the maximum."""
     import struct
 
     return struct.pack(
         "<4sI4s4sIHHIIHH4sI",
         b"RIFF",
-        0x7FFFFFFF,
+        size + 36,
         b"WAVE",
         b"fmt ",
         16,
@@ -444,12 +448,12 @@ def wav_header(rate: int) -> bytes:
         2,
         16,
         b"data",
-        0x7FFFFFFF - 36,
+        size,
     )
 
 
-async def decode(data: bytes) -> bytes:
-    """Any audio file to 16-bit mono at 16 kHz."""
+async def decode(data: bytes, rate: int = 16000) -> bytes:
+    """Any audio file to 16-bit mono."""
 
     def convert() -> bytes:
         import io
@@ -458,7 +462,7 @@ async def decode(data: bytes) -> bytes:
 
         try:
             with av.open(io.BytesIO(data)) as container:
-                resampler = av.AudioResampler(format="s16", layout="mono", rate=16000)
+                resampler = av.AudioResampler(format="s16", layout="mono", rate=rate)
                 frames = [f for frame in container.decode(audio=0) for f in resampler.resample(frame)]
                 frames += resampler.resample(None)
                 return b"".join(f.to_ndarray().tobytes() for f in frames)

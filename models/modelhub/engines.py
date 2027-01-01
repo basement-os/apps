@@ -214,8 +214,10 @@ class Launcher:
         return self.folder / model["folder"] / path
 
     def on_gpu(self, model: dict) -> bool:
-        if not self.gpu.vendor or model["settings"]["device"] == "cpu" or model["kind"] == "tts":
+        if not self.gpu.vendor or model["settings"]["device"] == "cpu":
             return False
+        if model["kind"] == "tts":
+            return "engine" in model["meta"]  # Piper is fast enough on the processor
         return model["kind"] != "stt" or self.gpu.vendor == "nvidia"
 
     def context(self, model: dict) -> int:
@@ -247,6 +249,8 @@ class Launcher:
             return measured
         if model["kind"] == "stt":
             return int(model["size"] * (0.6 if "int8" in self._compute(model) else 1.1)) + 900 * MIB
+        if model["kind"] == "tts":
+            return model["size"] + 900 * MIB
         estimate = llm_memory(
             model["size"], model["meta"], self.context(model), model["settings"]["cache_type"], self._extra(model)
         )
@@ -301,6 +305,9 @@ class Launcher:
                 libraries,
                 self.session,
             )
+        elif "engine" in model["meta"]:
+            folder = await self.engines.install("llama-cuda" if self.gpu.vendor == "nvidia" else "llama-vulkan")
+            await instance.run(self._speaker(model, instance, folder, gpu), [folder], self.session)
         else:
             await instance.run(
                 [sys.executable, "-m", "modelhub.worker_tts", str(instance.port), str(self.file(model, model["main"]))],
@@ -309,9 +316,15 @@ class Launcher:
             )
         return instance
 
-    def _llama(self, model: dict, instance: Instance, folder: Path, gpu: bool, draft: bool) -> list[str]:
-        s = model["settings"]
-        command = [
+    def _speaker(self, model: dict, instance: Instance, folder: Path, gpu: bool) -> list[str]:
+        """A language model that speaks. It reads one sentence at a time, so it needs little context."""
+        command = [*self._server(model, instance, folder), "-c", "4096", "-np", "1"]
+        if model.get("encoder"):
+            command += ["--mmproj", str(self.file(model, model["encoder"]["path"]))]
+        return [*command, *(["-fit", "on", "-fitt", "256"] if gpu else ["-ngl", "0", "--device", "none"])]
+
+    def _server(self, model: dict, instance: Instance, folder: Path) -> list[str]:
+        return [
             str(folder / "llama-server"),
             "--host",
             "127.0.0.1",
@@ -323,11 +336,13 @@ class Launcher:
             str(self.file(model, model["main"])),
             "--alias",
             model["id"],
-            "-c",
-            str(instance.context),
             "-t",
-            str(s["threads"] or threads()),
+            str(model["settings"]["threads"] or threads()),
         ]
+
+    def _llama(self, model: dict, instance: Instance, folder: Path, gpu: bool, draft: bool) -> list[str]:
+        s = model["settings"]
+        command = [*self._server(model, instance, folder), "-c", str(instance.context)]
         if gpu:
             # Everything on the GPU if it fits, otherwise as many layers as possible. Large batches read prompts faster.
             command += ["-fit", "on", "-fitt", "256", "-b", "2048", "-ub", "1024"]

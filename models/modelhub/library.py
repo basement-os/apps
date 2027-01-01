@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .gguf import GIB, llm_memory, read_metadata, summary
 from .hub import PIPER, Hub, HubError
+from .voices import Recordings
 
 LOG = logging.getLogger(__name__)
 DEFAULTS = {
@@ -37,6 +38,7 @@ DEFAULTS = {
     "language": "",
     "speed": 1.0,
     "speaker": None,
+    "voice": "",
 }
 LIMITS = {
     "priority": (1, 5),
@@ -87,6 +89,8 @@ def check_settings(data: dict) -> dict:
             if not re.fullmatch(r"([a-z]{2,3})?", str(value)):
                 raise HubError("Invalid language")
             result[name] = str(value)
+        elif name == "voice":
+            result[name] = str(value)[:40]
     return result
 
 
@@ -99,6 +103,7 @@ class Library:
         for model in self.models.values():  # settings of a newer version
             model["settings"] = {**DEFAULTS, **model["settings"]}
         self.downloads: dict[str, dict] = {}
+        self.recordings = Recordings(folder / "recordings")
 
     def restore(self) -> None:
         """Continue interrupted downloads and load missing files again. Backups contain the list, not the files."""
@@ -144,9 +149,30 @@ class Library:
         ready = [m for m in self.models.values() if m["kind"] in kinds]
         return max(ready, key=lambda m: (m["settings"]["priority"], m["settings"]["pinned"]), default=None)
 
-    async def add(self, repo: str, kind: str, variant: str = "", voice: str = "") -> str:
+    async def add(self, repo: str, kind: str, variant: str = "", voice: str = "", language: str = "") -> str:
         """Start a download and return the id of the model."""
-        if kind == "tts":
+        if kind == "tts" and not voice:
+            found = await self.hub.speaker(repo)
+            files = {f["path"]: f for f in found["files"]}
+            model_id = re.sub(r"[^a-z0-9.]+", "-", found["name"].lower())
+            model = {
+                "repo": repo,
+                "revision": found["files"][0]["revision"],
+                "folder": repo.replace("/", "--"),
+                "files": found["files"],
+                "size": found["size"],
+                "main": found["main"],
+                "title": found["name"],
+                "meta": {
+                    "engine": found["engine"],
+                    "languages": found["languages"].split(),
+                    "voices": found["voices"],
+                    "clone": bool(found.get("clone")),
+                },
+                "encoder": files.get(found.get("encoder")),
+                "draft": None,
+            }
+        elif kind == "tts":
             found = await self.hub.voice(voice)
             model_id = voice.lower()
             model = {
@@ -162,14 +188,15 @@ class Library:
                 "draft": None,
             }
         else:
-            details = await self.hub.details(repo, kind, self.gpu.last.total)
+            details = await self.hub.details(repo, kind, self.gpu.last.total, language)
             name = variant or details["recommended"]
             found = next((v for v in details["variants"] if v["name"] == name), None)
             if not found:
                 raise HubError("This version does not exist.")
             kind = details["kind"]
             base = re.sub(r"[-_.]?gguf$", "", repo.split("/")[1], flags=re.IGNORECASE)
-            model_id = re.sub(r"[^a-z0-9._-]+", "-", base.lower()) + ("" if kind == "stt" else f":{name.lower()}")
+            tag = re.sub(r"[^a-z0-9._-]+", "-", name.lower())
+            model_id = re.sub(r"[^a-z0-9._-]+", "-", base.lower()) + ("" if kind == "stt" else f":{tag}")
             # The same name from another author
             if (other := self.models.get(model_id)) and other["repo"] != repo:
                 model_id = f"{repo.split('/')[0].lower()}-{model_id}"
@@ -194,6 +221,9 @@ class Library:
         if self.downloads.get(model_id, {}).get("error") is None and model_id in self.downloads:
             raise HubError("This model is already being loaded.")
         model |= {"id": model_id, "kind": kind, "settings": dict(DEFAULTS), "measured": {}}
+        if "engine" in model["meta"]:  # Home Assistant does not always say which language a text has
+            known = model["meta"]["languages"]
+            model["settings"]["language"] = language if language in known else known[0]
         self._start(model)
         self.save()
         return model_id

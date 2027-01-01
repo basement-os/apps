@@ -14,19 +14,21 @@ from aiohttp import web
 from .engines import EngineError
 from .gpu import system_memory
 from .hub import HubError
+from .inference import Failure, decode, wav_header
 from .library import DEFAULTS
 from .scheduler import Busy
+from .voices import RATE
 
 STATIC = Path(__file__).parent / "static"
 
 
 class Panel:
-    def __init__(self, library, scheduler, launcher, engines, gpu, changes, failed: dict[str, str]):
+    def __init__(self, library, scheduler, launcher, engines, gpu, changes, failed: dict[str, str], speech=None):
         self.library, self.scheduler, self.launcher, self.engines = library, scheduler, launcher, engines
-        self.gpu, self.changes, self.failed = gpu, changes, failed
+        self.gpu, self.changes, self.failed, self.speech = gpu, changes, failed, speech
 
     def application(self) -> web.Application:
-        app = web.Application(middlewares=[self._errors])
+        app = web.Application(middlewares=[self._errors], client_max_size=16 << 20)
         get, post = app.router.add_get, app.router.add_post
         get("/", lambda r: web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"}))
         app.router.add_static("/static", STATIC)
@@ -38,14 +40,19 @@ class Panel:
         post("/api/models/{id}/settings", self.settings)
         post("/api/models/{id}/{action:load|unload|remove|cancel|retry}", self.action)
         get("/api/models/{id}/log", self.log)
+        post("/api/models/{id}/listen", self.listen)
+        post("/api/recordings/{name}", self.record)
+        app.router.add_delete("/api/recordings/{name}", self.forget)
         return app
 
     @web.middleware
     async def _errors(self, request: web.Request, handler):
         try:
             return await handler(request)
-        except (HubError, EngineError, Busy) as err:
+        except (HubError, EngineError, Busy, Failure) as err:
             return web.json_response({"error": str(err)}, status=400)
+        except aiohttp.ClientError as err:
+            return web.json_response({"error": str(err) or type(err).__name__}, status=502)
         except KeyError as err:
             return web.json_response({"error": f"Unknown: {err}"}, status=404)
 
@@ -88,6 +95,7 @@ class Panel:
                 {k: v for k, v in d.items() if k not in ("task", "model")} for d in self.library.downloads.values()
             ],
             "engines": self.engines.progress,
+            "recordings": self.library.recordings.names(),
             "host": os.environ.get("HOSTNAME", ""),
         }
 
@@ -123,7 +131,8 @@ class Panel:
         return web.json_response(found)
 
     async def details(self, request):
-        found = await self.library.hub.details(request.query["repo"], request.query.get("kind", "llm"), self.gpu.last.total)
+        q = request.query
+        found = await self.library.hub.details(q["repo"], q.get("kind", "llm"), self.gpu.last.total, q.get("language", ""))
         extra = (found["encoder"] or {}).get("size", 0)
         for variant in found["variants"]:
             variant["fit"] = self.library.fit(variant["size"] + extra)
@@ -141,6 +150,7 @@ class Panel:
                     str(data["kind"]),
                     str(data.get("variant") or ""),
                     str(data.get("voice") or ""),
+                    str(data.get("language") or ""),
                 )
             }
         )
@@ -178,3 +188,27 @@ class Panel:
     async def log(self, request):
         instance = self.scheduler.loaded.get(request.match_info["id"])
         return web.Response(text="\n".join(instance.log) if instance else "")
+
+    async def listen(self, request):
+        """Speak a sentence, also with a voice that is not saved yet."""
+        data = await request.json()
+        sound, rate = bytearray(), RATE
+        async for found, part in self.speech.speak(
+            self.library.models[request.match_info["id"]],
+            str(data.get("text", ""))[:500],
+            voice=str(data.get("voice") or ""),
+            language=str(data.get("language") or ""),
+        ):
+            sound, rate = sound + part, found
+        return web.Response(body=wav_header(rate, len(sound)) + sound, content_type="audio/wav")
+
+    async def record(self, request):
+        samples = await decode(await request.read(), RATE)
+        await asyncio.to_thread(self.library.recordings.add, request.match_info["name"], samples)
+        self.changes()
+        return web.json_response({})
+
+    async def forget(self, request):
+        self.library.recordings.remove(request.match_info["name"])
+        self.changes()
+        return web.json_response({})
