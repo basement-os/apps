@@ -331,6 +331,9 @@ class Launcher:
         if gpu:
             # Everything on the GPU if it fits, otherwise as many layers as possible. Large batches read prompts faster.
             command += ["-fit", "on", "-fitt", "256", "-b", "2048", "-ub", "1024"]
+            if model["size"] < self.gpu.last.total * 0.9:
+                # Seven times faster than mapping the file when it is still in the cache of the system.
+                command += ["-lm", "none"]
         else:
             command += ["-ngl", "0", "--device", "none"]
         if model["kind"] == "embedding":

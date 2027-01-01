@@ -208,6 +208,19 @@ async def test_oldest_leaves_first_and_pinned_stays():
     assert set(gpu.active) == {"pinned", "b", "c"}
 
 
+async def test_only_what_is_necessary_leaves():
+    """Seen on a real GPU: small models left although the large one had to go anyway."""
+    gpu = Fake()
+    small, large, speech = model("small", 1), model("large", 7), model("speech", 1)
+    gpu.scheduler.models = {"speech": {**speech, "settings": {**speech["settings"], "priority": 5}}}  # changed while loaded
+    for m in (speech, small, large):
+        await gpu.once(m)
+    await gpu.once(model("new", 8))
+    assert set(gpu.active) == {"speech", "small", "new"}
+    await gpu.once(model("huge", 9))
+    assert set(gpu.active) == {"speech", "huge"}
+
+
 async def test_working_model_is_not_interrupted():
     gpu = Fake()
     slow = asyncio.create_task(gpu.once(model("slow", 8), 0.2))

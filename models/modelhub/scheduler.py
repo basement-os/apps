@@ -18,6 +18,10 @@ from collections.abc import Awaitable, Callable
 LOG = logging.getLogger(__name__)
 
 
+# A model has to start again when one of these changes. Everything else applies at once.
+STARTUP = ("device", "threads", "context", "parallel", "cache_type", "draft", "compute", "beam_size")
+
+
 class Busy(Exception):
     """No memory became free in time."""
 
@@ -30,12 +34,13 @@ class Scheduler:
         need: Callable[[dict], int],
         notify: Callable[[], None] = lambda: None,
         timeout: float = 180,
+        models: dict[str, dict] | None = None,
     ):
+        self.models = models if models is not None else {}  # with the present settings
         self.start, self.free, self.need, self.notify, self.timeout = start, free, need, notify, timeout
         self.loaded: dict = {}  # id -> instance with users, last, model, memory, alive, stop()
         self.loading: str | None = None
         self.waiters: list[tuple[int, int, str]] = []
-        self.evictions = 0
         self._changed = asyncio.Condition()
         self._sequence = itertools.count()
 
@@ -54,7 +59,16 @@ class Scheduler:
     def _current(self, model: dict):
         """A running instance with the present settings."""
         instance = self.loaded.get(model["id"])
-        return instance if instance and instance.alive and instance.model["settings"] == model["settings"] else None
+        if not instance or not instance.alive:
+            return None
+        same = all(instance.model["settings"][k] == model["settings"][k] for k in STARTUP)
+        return instance if same else None
+
+    def _settings(self, instance) -> dict:
+        return self.models.get(instance.model["id"], instance.model)["settings"]
+
+    def ready(self, model: dict) -> bool:
+        return self._current(model) is not None
 
     def _must_wait(self, model: dict) -> bool:
         return any(-w[0] > model["settings"]["priority"] and w[2] not in self.loaded for w in self.waiters)
@@ -113,24 +127,41 @@ class Scheduler:
                 return False
             await self._stop(old)
         need = self.need(model)
-        if not need or await self.free() >= need:
+        if not need or (free := await self.free()) >= need:
             return True
-        others = [i for i in self.loaded.values() if i.memory and not i.model["settings"]["pinned"]]
-        idle = sorted((i for i in others if not i.users), key=lambda i: (i.model["settings"]["priority"], i.last))
+        others = [i for i in self.loaded.values() if i.memory and not self._settings(i)["pinned"]]
+        idle = sorted((i for i in others if not i.users), key=lambda i: (self._settings(i)["priority"], i.last))
         # Do not unload anything as long as it would not be enough anyway.
-        if any(i.users for i in others) and await self.free() + sum(i.memory for i in idle) < need:
+        if any(i.users for i in others) and free + sum(i.memory for i in idle) < need:
             return False
-        for instance in idle:
+        for instance in self._choose(idle, need - free):
             LOG.info("%s makes room for %s", instance.model["id"], model["id"])
-            self.evictions += 1
             await self._stop(instance)
+            idle.remove(instance)
+        while True:
             for _ in range(20):  # the driver needs a moment to return the memory
                 if await self.free() >= need:
                     return True
-                if _ >= 5 and len(idle) > 1:
-                    break
                 await asyncio.sleep(0.1)
-        return True
+            if not idle:
+                return True  # the engine leaves the rest to the processor
+            LOG.info("%s makes room for %s as well", idle[0].model["id"], model["id"])
+            await self._stop(idle.pop(0))
+
+    @staticmethod
+    def _choose(idle: list, missing: int) -> list:
+        """The first ones in the order that are enough, without those that turn out to be unnecessary."""
+        chosen = []
+        for instance in idle:
+            if missing <= 0:
+                break
+            chosen.append(instance)
+            missing -= instance.memory
+        for instance in reversed(chosen[:]):
+            if missing + instance.memory <= 0:
+                chosen.remove(instance)
+                missing += instance.memory
+        return chosen
 
     async def _stop(self, instance) -> None:
         self.loaded.pop(instance.model["id"], None)
@@ -151,7 +182,7 @@ class Scheduler:
         now = time.monotonic()
         async with self._changed:
             for instance in list(self.loaded.values()):
-                settings = instance.model["settings"]
+                settings = self._settings(instance)
                 keep = settings["keep_alive"]
                 expired = keep >= 0 and not settings["pinned"] and now - instance.last > keep * 60
                 if not instance.alive or (not instance.users and expired):

@@ -51,8 +51,7 @@ async def preload(library: Library, scheduler: Scheduler, failed: dict[str, str]
     """Pinned models are always ready."""
     wanted = [m for m in library.models.values() if m["settings"]["pinned"] and m["id"] not in failed]
     for model in sorted(wanted, key=lambda m: -m["settings"]["priority"]):
-        loaded = scheduler.loaded.get(model["id"])
-        if loaded and loaded.alive and loaded.model["settings"] == model["settings"]:
+        if scheduler.ready(model):
             continue
         try:
             async with scheduler.use(model):
@@ -130,7 +129,7 @@ async def run() -> None:
         library.restore()
         engines = Engines(folder / "engines", session, changes)
         launcher = Launcher(engines, gpu, library.files, session, library.save)
-        scheduler = Scheduler(launcher.start, gpu.free, launcher.need, changes)
+        scheduler = Scheduler(launcher.start, gpu.free, launcher.need, changes, models=library.models)
         speech = Speech(library, scheduler, session)
         failed: dict[str, str] = {}
         panel = Panel(library, scheduler, launcher, engines, gpu, changes, failed)
