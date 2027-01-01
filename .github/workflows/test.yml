@@ -22,7 +22,7 @@ jobs:
         env:
           PYTHONPATH: .agent
         run: |
-          python - <<'PY' | sort -u | while read -r image; do echo "$image"; docker manifest inspect "$image" > /dev/null; done
+          python - <<'PY' | sort -u | while read -r image; do echo "$image"; for wait in 5 20 0; do docker manifest inspect "$image" > /dev/null && break; [ $wait = 0 ] && exit 1; sleep $wait; done; done
           from pathlib import Path
           from basement_agent.manifest import Manifest
           for config in sorted(Path(".").glob("*/config.yaml")):
