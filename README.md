@@ -15,6 +15,8 @@ Apps with GPU support for [Basement OS](https://github.com/basement-os/os). The 
 
 Apps have the same [format as in Home Assistant](https://developers.home-assistant.io/docs/apps). An optional `basement.yaml` next to `config.yaml` adds what Home Assistant has no setting for:
 
+An app gets a GPU only if it asks for one: with a section `gpu` in this file, or with `video: true` or a device below `/dev/dri` in `config.yaml`.
+
 ```yaml
 gpu:
   default: true          # select a GPU automatically after the installation
