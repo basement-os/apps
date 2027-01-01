@@ -4,6 +4,7 @@ slug: faster_whisper
 description: Speech to text for Home Assistant voice assistants, on NVIDIA GPUs or the processor
 url: https://github.com/linuxserver/docker-faster-whisper
 arch: [amd64, aarch64]
+video: true
 image: lscr.io/linuxserver/faster-whisper
 init: false
 startup: services

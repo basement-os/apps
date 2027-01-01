@@ -1,4 +1,2 @@
-gpu:
-  default: false
 option_environment:
   OLLAMA_BASE_URL: ollama_url

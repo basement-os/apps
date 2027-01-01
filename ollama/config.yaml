@@ -4,6 +4,7 @@ slug: ollama
 description: Runs language models on your own hardware
 url: https://ollama.com
 arch: [amd64, aarch64]
+video: true
 image: docker.io/ollama/ollama
 init: false
 startup: services
