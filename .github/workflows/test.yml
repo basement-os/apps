@@ -22,7 +22,7 @@ jobs:
         env:
           PYTHONPATH: .agent
         run: |
-          python - <<'PY' | sort -u | while read -r image; do echo "$image"; for wait in 5 20 0; do docker manifest inspect "$image" > /dev/null && break; [ $wait = 0 ] && exit 1; sleep $wait; done; done
+          python - > images <<'PY'
           from pathlib import Path
           from basement_agent.manifest import Manifest
           for config in sorted(Path(".").glob("*/config.yaml")):
@@ -33,6 +33,21 @@ jobs:
               for vendor in (None, "nvidia", "amd", "intel"):
                   print(app.image(app.version, vendor))
           PY
+          # A missing image is an error. A registry that is busy is not.
+          sort -u images | while read -r image; do
+            echo "$image"
+            for wait in 5 20 60 0; do
+              if answer=$(docker manifest inspect "$image" 2>&1 > /dev/null); then break; fi
+              echo "$answer"
+              if [ $wait = 0 ]; then
+                case "$answer" in
+                  *toomanyrequests*) echo "::warning::$image was not checked, its registry is busy" ;;
+                  *) exit 1 ;;
+                esac
+              fi
+              sleep $wait
+            done
+          done
   models:
     runs-on: ubuntu-latest
     defaults:
