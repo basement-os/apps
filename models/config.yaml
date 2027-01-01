@@ -1,5 +1,5 @@
 name: Models
-version: 1.1.0
+version: 1.1.1
 slug: models
 description: Browse Hugging Face and run models for language, images and speech in Home Assistant
 url: https://github.com/basement-os/apps/tree/main/models

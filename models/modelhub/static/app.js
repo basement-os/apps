@@ -9,7 +9,7 @@ const DE = {
   "Delete {0} and its files?": "{0} und die Dateien löschen?", "Save": "Speichern", "Close": "Schließen", "Saved": "Gespeichert", "Install": "Installieren", "Installed": "Installiert",
   "Search": "Suchen", "Search Hugging Face": "Hugging Face durchsuchen", "Trending": "Im Trend", "Most downloads": "Meiste Downloads", "Most likes": "Beliebteste", "Newest": "Neueste",
   "Nothing found.": "Nichts gefunden.", "Searching": "Suche läuft", "Recommended": "Empfohlen", "fits on the GPU": "passt auf die GPU", "slower, partly on the processor": "langsamer, teils auf dem Prozessor", "too large": "zu groß",
-  "Other versions": "Weitere Versionen", "Smaller versions are faster and need less memory. Larger ones answer more precisely.": "Kleinere Versionen sind schneller und brauchen weniger Speicher. Größere antworten genauer.",
+  "Smaller versions are faster and need less memory. Larger ones answer more precisely.": "Kleinere Versionen sind schneller und brauchen weniger Speicher. Größere antworten genauer.",
   "understands images": "versteht Bilder", "controls devices": "steuert Geräte", "turbo model": "Turbo-Modell", "needs a token": "Token nötig", "Downloading": "Download", "Program for this computer": "Programm für diesen Rechner",
   "Priority": "Priorität", "1 lowest": "1 niedrigste", "5 highest": "5 höchste", "When memory is short, low priorities leave first.": "Wird der Speicher knapp, weichen niedrige Prioritäten zuerst.",
   "Always keep loaded": "Immer geladen lassen", "Answers at once, but the memory stays occupied.": "Antwortet sofort, belegt den Speicher aber dauerhaft.",
@@ -149,20 +149,14 @@ function foundCard(item) {
 }
 
 async function details(repo) {
-  const found = await api(`details?${new URLSearchParams({ repo, kind: view.kind, language: mine })}`);
-  const single = found.variants.length === 1;
-  const first = found.variants.filter((variant) => variant.name === found.recommended);
-  // Some repositories have a folder per language. The own language comes first.
-  const folder = (variant) => /^[a-z]{2}\//.test(variant.path) ? variant.path.slice(0, 2) : "";
-  const others = found.variants.filter((variant) => variant.name !== found.recommended);
-  others.sort((a, b) => (folder(b) === mine) - (folder(a) === mine) || folder(a).localeCompare(folder(b)));
-  const line = (variant) => h("tr", {},
-    h("td", {}, h("div", {}, [variant.quant || variant.name, folder(variant) && spoken(folder(variant))].filter(Boolean).join(", "), " ", !single && first.includes(variant) && chip(t("Recommended"), "good")), variant.path && h("div", { class: "muted file" }, variant.path)), h("td", {}, size(variant.size)),
+  const found = await api(`details?${new URLSearchParams({ repo, kind: view.kind })}`);
+  const best = (variant) => variant.name === found.recommended;
+  const line = (variant) => h("tr", {}, h("td", { class: "file" }, variant.path || "model.bin", " ", found.variants.length > 1 && best(variant) && chip(t("Recommended"), "good")), h("td", {}, size(variant.size)),
     h("td", {}, state.gpu.vendor && chip(t(FITS[variant.fit][1]), FITS[variant.fit][0])),
-    h("td", {}, h("button", { class: first.includes(variant) ? "main" : "", onclick: install({ kind: view.kind, repo, variant: variant.name }) }, t("Install"))));
+    h("td", {}, h("button", { class: best(variant) ? "main" : "", onclick: install({ kind: view.kind, repo, variant: variant.name }) }, t("Install"))));
   show(h("h2", {}, repo), h("div", { class: "row" }, found.encoder && chip(t("understands images"), "good"), found.draft && chip(t("turbo model"), "good"), named(found.license) && chip(found.license), h("a", { href: found.url, target: "_blank", rel: "noreferrer" }, "Hugging Face")),
-    !single && h("p", { class: "muted" }, t("Smaller versions are faster and need less memory. Larger ones answer more precisely.")),
-    h("table", {}, first.map(line)), others.length > 0 && h("details", {}, h("summary", {}, t("Other versions")), h("table", {}, others.map(line))),
+    found.recommended && found.variants.length > 1 && h("p", { class: "muted" }, t("Smaller versions are faster and need less memory. Larger ones answer more precisely.")),
+    h("table", {}, [...found.variants.filter(best), ...found.variants.filter((variant) => !best(variant))].map(line)),
     h("div", { class: "row end" }, h("button", { onclick: () => $("dialog").close() }, t("Close"))));
 }
 

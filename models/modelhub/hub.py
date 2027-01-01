@@ -39,8 +39,6 @@ RE_REPO = re.compile(r"^[\w][\w.-]{0,95}/[\w][\w.-]{0,95}$")
 RE_SPLIT = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$")
 RE_QUANT = re.compile(r"(?:^|[-_.])((?:UD-)?(?:I?Q\d[\w]*|BF16|F16|F32|FP16|TQ\d\w*|MXFP4\w*))$", re.IGNORECASE)
 RE_DRAFT = re.compile(r"(?:^|[/_.-])(dflash|mtp|eagle3)(?:[/_.-]|$)", re.IGNORECASE)
-# Not every repository with this format carries the tag for it.
-RE_CT2 = re.compile(r"(?:^|[-_.])(ct2|ctranslate2)(?:[-_.]|$)|faster-(?:distil-)?whisper", re.IGNORECASE)
 RE_SKIP = re.compile(r"imatrix|vocab|(?:^|/)lora", re.IGNORECASE)
 # 4 bits are the best compromise between speed and quality.
 PREFERRED = ("Q4_K_M", "UD-Q4_K_XL", "UD-Q4_K_M", "Q4_K_S", "MXFP4", "Q4_0", "IQ4_XS", "UD-IQ4_XS", "Q5_K_M", "Q5_K_S")
@@ -96,12 +94,12 @@ def variants(files: list[dict]) -> dict:
                 "size": sum(f["size"] for f in parts),
             }
         )
-    # Some repositories hold several models, for example one per language. Then the file name tells them apart.
+    # Some repositories hold several models. Then only the file name tells them apart.
     names = [v["name"] for v in result]
     for variant in result:
         if names.count(variant["name"]) > 1:
             variant["name"] = variant["path"][:-5]
-    result.sort(key=lambda v: (v["size"], v["path"]))
+    result.sort(key=lambda v: v["path"].lower())
 
     def wanted(file: dict, *order: str) -> tuple:
         name = file["path"].upper()
@@ -112,24 +110,21 @@ def variants(files: list[dict]) -> dict:
     return {"variants": result, "encoder": encoder, "draft": draft}
 
 
-def version(variant: dict) -> list:
-    """Order file names by the numbers in them: v9 before v36."""
-    return [(int(p), "") if p.isdigit() else (-1, p) for p in re.split(r"(\d+)", variant["path"].rsplit("/", 1)[-1])]
+def recommend(found: list[dict], budget: int, extra: int = 0) -> str | None:
+    """A 4-bit version if it fits with room for the context, otherwise the largest that does.
 
-
-def recommend(found: list[dict], budget: int, extra: int = 0, language: str = "") -> str | None:
-    """A 4-bit version if it fits with room for the context, otherwise the largest that does."""
-    for folder in (language, "en"):  # a folder per language
-        if own := [v for v in found if folder and v["path"].split("/")[0].lower() == folder]:
-            found = own
-            break
-    fitting = [v for v in found if v["size"] + extra + 1.5 * GIB <= budget]
+    Nothing if the repository holds several models: only its author knows which one is meant for what.
+    """
+    quants = [v["quant"] for v in found]
+    if len(found) > 1 and len(set(quants)) < len(quants):
+        return None
+    fitting = sorted((v for v in found if v["size"] + extra + 1.5 * GIB <= budget), key=lambda v: v["size"])
     for name in PREFERRED:
-        if same := [v for v in fitting if v["quant"] == name]:
-            return max(same, key=version)["name"]
+        if any(v["quant"] == name for v in fitting):
+            return name
     if fitting:
         return fitting[-1]["name"]
-    return found[0]["name"] if found else None
+    return min(found, key=lambda v: v["size"])["name"] if found else None
 
 
 class Hub:
@@ -176,6 +171,8 @@ class Hub:
             params += [
                 ("expand[]", e) for e in ("downloads", "likes", "gated", "pipeline_tag", "tags", "lastModified", "gguf")
             ]
+            if kind == "stt":  # not every repository with this format has the tag for it, but all have the same files
+                params.append(("expand[]", "siblings"))
             if text:
                 params.append(("search", text))
             return await self._json("/api/models", params)
@@ -185,11 +182,11 @@ class Hub:
         for row in itertools.zip_longest(*answers):
             for item in filter(None, row):
                 tags, tagged = item.get("tags", []), item.get("pipeline_tag")
-                if kind == "stt" and not ("ctranslate2" in tags or RE_CT2.search(item["id"])):
+                if kind == "stt" and "model.bin" not in {s["rfilename"] for s in item.get("siblings", [])}:
                     continue
                 if text and tagged and tagged not in {q.get("pipeline_tag") for q in SEARCHES[kind]}:
                     continue
-                if re.search(r"(?:^|[-_])lora(?:[-_]|$)", item["id"].split("/")[1], re.IGNORECASE):
+                if any(tag.startswith("base_model:adapter:") for tag in tags):
                     continue  # an addition to a model, not a model
                 gguf = item.get("gguf") or {}
                 found[item["id"]] = {
@@ -205,7 +202,7 @@ class Hub:
                 }
         return list(found.values())
 
-    async def details(self, repo: str, kind: str, budget: int, language: str = "") -> dict:
+    async def details(self, repo: str, kind: str, budget: int) -> dict:
         data = await self._json(f"/api/models/{check_repo(repo)}", {"blobs": "true"})
         files = [
             {"path": s["rfilename"], "size": s.get("size") or 0, "sha256": (s.get("lfs") or {}).get("sha256")}
@@ -236,7 +233,7 @@ class Hub:
             result["kind"] = "vision"
         if not result["variants"]:
             raise HubError("This repository contains no model in the GGUF format.")
-        result["recommended"] = recommend(result["variants"], budget, (result["encoder"] or {}).get("size", 0), language)
+        result["recommended"] = recommend(result["variants"], budget, (result["encoder"] or {}).get("size", 0))
         return result
 
     async def speaker(self, repo: str) -> dict:

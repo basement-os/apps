@@ -39,13 +39,12 @@ def test_written_out(text, language, wanted):
     assert write_out(text, language) == wanted
 
 
-def test_a_model_per_language():
-    """Many files with the same quantization: every one has its own name, only the newest of the language is recommended."""
+def test_several_models_in_one_repository():
+    """Every file has its own name, and none is recommended."""
     names = [f"{lang}/m-{v}-Q4_K_M.gguf" for lang in ("de", "en", "fr") for v in ("v9", "v36")]
     found = variants([{"path": n, "size": GIB} for n in names])["variants"]
     assert sorted(v["name"] for v in found) == sorted(n[:-5] for n in names)
-    assert recommend(found, 24 * GIB, 0, "de") == "de/m-v36-Q4_K_M"
-    assert recommend(found, 24 * GIB, 0, "it") == "en/m-v36-Q4_K_M"
+    assert recommend(found, 24 * GIB) is None
 
 
 class FakeHub:
@@ -63,8 +62,14 @@ class FakeHub:
                 [
                     {**common, "id": "max/home-GGUF"},  # its author did not fill in what it is for
                     {**common, "id": "max/picture-GGUF", "pipeline_tag": "text-to-image"},
-                    {**common, "id": "max/home-lora-GGUF"},
-                    {**common, "id": "max/whisper-de-ct2", "pipeline_tag": "automatic-speech-recognition"},
+                    {**common, "id": "max/addition-GGUF", "tags": ["base_model:adapter:max/home"]},
+                    {**common, "id": "max/whisper", "pipeline_tag": "automatic-speech-recognition"},
+                    {
+                        **common,
+                        "id": "max/whisper-de",
+                        "pipeline_tag": "automatic-speech-recognition",
+                        "siblings": [{"rfilename": "model.bin"}],
+                    },
                 ]
             )
         if path.startswith("/api/models/"):
@@ -92,7 +97,7 @@ async def test_search_finds_every_author(hub):
     found = await hub.hub.search("llm", " max ", "recommended")
     assert [m["repo"] for m in found] == ["max/home-GGUF"]
     assert len(hub.queries) == 1 and "pipeline_tag" not in hub.queries[0] and "author" not in hub.queries[0]
-    assert [m["repo"] for m in await hub.hub.search("stt", "max", "recommended")] == ["max/whisper-de-ct2"]
+    assert [m["repo"] for m in await hub.hub.search("stt", "max", "recommended")] == ["max/whisper-de"]
     hub.queries.clear()
     await hub.hub.search("llm", "", "recommended")
     assert "mkenfenheuer" in {q.get("author") for q in hub.queries}

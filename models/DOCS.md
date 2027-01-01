@@ -21,7 +21,7 @@ On Basement OS, language models appear as conversation agents and AI tasks witho
 
 Only models marked **controls devices** can switch devices in Home Assistant.
 
-Some repositories contain one model per language. The app then recommends the newest one in the language of your Home Assistant and shows the file name of every version.
+**Install** lists the model files of a repository. If it contains different models, the app recommends none of them. The description of the author on Hugging Face says what they are for.
 
 ## Voices
 

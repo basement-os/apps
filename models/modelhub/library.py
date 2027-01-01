@@ -188,7 +188,7 @@ class Library:
                 "draft": None,
             }
         else:
-            details = await self.hub.details(repo, kind, self.gpu.last.total, language)
+            details = await self.hub.details(repo, kind, self.gpu.last.total)
             name = variant or details["recommended"]
             found = next((v for v in details["variants"] if v["name"] == name), None)
             if not found:

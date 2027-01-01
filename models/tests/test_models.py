@@ -86,9 +86,9 @@ def test_variants():
     }
     found = variants([{"path": k, "size": v * GIB} for k, v in names.items()])
     assert [(v["name"], v["size"] // GIB, len(v["files"])) for v in found["variants"]] == [
-        ("UD-Q2_K", 3, 2),
         ("Q4_K_M", 5, 1),
         ("Q8_0", 9, 1),
+        ("UD-Q2_K", 3, 2),
     ]
     assert found["encoder"]["path"] == "mmproj-F16.gguf"
     assert (found["draft"]["path"], found["draft"]["type"]) == ("MTP/dflash-m-Q8_0.gguf", "draft-dflash")

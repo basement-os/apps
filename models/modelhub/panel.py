@@ -132,7 +132,7 @@ class Panel:
 
     async def details(self, request):
         q = request.query
-        found = await self.library.hub.details(q["repo"], q.get("kind", "llm"), self.gpu.last.total, q.get("language", ""))
+        found = await self.library.hub.details(q["repo"], q.get("kind", "llm"), self.gpu.last.total)
         extra = (found["encoder"] or {}).get("size", 0)
         for variant in found["variants"]:
             variant["fit"] = self.library.fit(variant["size"] + extra)
