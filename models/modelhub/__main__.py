@@ -136,7 +136,7 @@ async def run() -> None:
         api = Inference(library, scheduler, speech, session, api_key)
         runners = []
         for app, port in ((api.application(), API_PORT), (panel.application(), PANEL_PORT)):
-            runner = web.AppRunner(app, access_log=None, handler_cancellation=True)
+            runner = web.AppRunner(app, access_log=None, handler_cancellation=True, shutdown_timeout=2)
             await runner.setup()
             await web.TCPSite(runner, "0.0.0.0", port).start()
             runners.append(runner)

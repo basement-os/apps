@@ -34,6 +34,7 @@ PUBLISHERS = {
     "embedding": ("ggml-org", "unsloth", "nomic-ai"),
     "stt": ("Systran", "deepdml", "distil-whisper", "mkenfenheuer"),
 }
+NOT_RECOMMENDED = ("mkenfenheuer/evora-",)  # made for one special purpose
 SORTS = {"trending": "trendingScore", "downloads": "downloads", "likes": "likes", "new": "createdAt"}
 RE_REPO = re.compile(r"^[\w][\w.-]{0,95}/[\w][\w.-]{0,95}$")
 RE_SPLIT = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$")
@@ -158,12 +159,13 @@ class Hub:
             raise HubError("Unknown kind of model")
         found: dict[str, dict] = {}
         queries = SEARCHES[kind]
-        text = text.strip()
+        text, hidden = text.strip(), ()
         if text:  # everybody, and also repositories whose author did not fill in the kind of model
             queries = [{k: v for k, v in q.items() if k != "pipeline_tag" or kind == "stt"} for q in queries[:1]]
             sort = "trending" if sort == "recommended" else sort
         elif sort == "recommended":
             queries = [{**q, "author": a} for q in queries for a in PUBLISHERS[kind]]
+            hidden = NOT_RECOMMENDED
             sort, limit = "trending" if kind != "stt" else "downloads", 12 if kind != "stt" else 40
 
         async def ask(query: dict) -> list[dict]:
@@ -182,6 +184,8 @@ class Hub:
         for row in itertools.zip_longest(*answers):
             for item in filter(None, row):
                 tags, tagged = item.get("tags", []), item.get("pipeline_tag")
+                if item["id"].startswith(hidden):
+                    continue
                 if kind == "stt" and "model.bin" not in {s["rfilename"] for s in item.get("siblings", [])}:
                     continue
                 if text and tagged and tagged not in {q.get("pipeline_tag") for q in SEARCHES[kind]}:

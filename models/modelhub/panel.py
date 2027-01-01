@@ -3,6 +3,7 @@
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import os
 import time
@@ -20,6 +21,7 @@ from .scheduler import Busy
 from .voices import RATE
 
 STATIC = Path(__file__).parent / "static"
+PAGE = hashlib.sha256(b"".join(p.read_bytes() for p in sorted(STATIC.iterdir()))).hexdigest()[:12]
 
 
 class Panel:
@@ -30,7 +32,7 @@ class Panel:
     def application(self) -> web.Application:
         app = web.Application(middlewares=[self._errors], client_max_size=16 << 20)
         get, post = app.router.add_get, app.router.add_post
-        get("/", lambda r: web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"}))
+        get("/", self.index)
         app.router.add_static("/static", STATIC)
         get("/api/state", self.state)
         get("/api/events", self.events)
@@ -55,6 +57,11 @@ class Panel:
             return web.json_response({"error": str(err) or type(err).__name__}, status=502)
         except KeyError as err:
             return web.json_response({"error": f"Unknown: {err}"}, status=404)
+
+    async def index(self, request):
+        """The names of the files change with every version, so that browsers do not keep old ones."""
+        page = (STATIC / "index.html").read_text().replace('.css"', f'.css?{PAGE}"').replace('.js"', f'.js?{PAGE}"')
+        return web.Response(text=page, content_type="text/html", headers={"Cache-Control": "no-cache"})
 
     def _view(self, model: dict) -> dict:
         instance = self.scheduler.loaded.get(model["id"])
@@ -95,6 +102,7 @@ class Panel:
                 {k: v for k, v in d.items() if k not in ("task", "model")} for d in self.library.downloads.values()
             ],
             "engines": self.engines.progress,
+            "page": PAGE,
             "recordings": self.library.recordings.names(),
             "host": os.environ.get("HOSTNAME", ""),
         }

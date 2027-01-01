@@ -24,7 +24,7 @@ const DE = {
   "This model needs a Hugging Face token whose account accepted its terms.": "Dieses Modell braucht ein Hugging-Face-Token, dessen Konto den Bedingungen zugestimmt hat.",
   "There is not enough free disk space for this model.": "Für dieses Modell ist nicht genug Speicherplatz frei.", "This model is already installed.": "Dieses Modell ist bereits installiert.",
   "The model is working. Try again in a moment.": "Das Modell arbeitet gerade. Versuche es gleich noch einmal.", "This repository contains no model in the GGUF format.": "Dieses Repository enthält kein Modell im Format GGUF.",
-  "File": "Datei", "default": "Standard", "female": "weiblich", "male": "männlich", "voices": "Stimmen", "your own voice": "eigene Stimme", "Voice": "Stimme", "Listen": "Anhören", "Text to try": "Text zum Ausprobieren", "Name of the voice": "Name der Stimme", "Own voices": "Eigene Stimmen", "Add recording": "Aufnahme hinzufügen",
+  "The app is starting. Try again in a moment.": "Die App startet gerade. Versuche es gleich noch einmal.", "File": "Datei", "default": "Standard", "female": "weiblich", "male": "männlich", "voices": "Stimmen", "your own voice": "eigene Stimme", "Voice": "Stimme", "Listen": "Anhören", "Text to try": "Text zum Ausprobieren", "Name of the voice": "Name der Stimme", "Own voices": "Eigene Stimmen", "Add recording": "Aufnahme hinzufügen",
   "languages": "Sprachen", "Used when Home Assistant names none": "Gilt, wenn Home Assistant keine nennt", "Good morning. It is 21.5 °C in the living room.": "Guten Morgen. Im Wohnzimmer sind es 21,5 °C.",
   "An audio file with 5 to 15 seconds of clear speech. Only use voices of people who agreed.": "Eine Audiodatei mit 5 bis 15 Sekunden klarer Sprache. Verwende nur Stimmen von Personen, die zugestimmt haben.",
   "Fastest answers, also without a GPU.": "Antwortet am schnellsten, auch ohne GPU.", "Needs a recording of a voice.": "Braucht eine Aufnahme einer Stimme.",
@@ -65,7 +65,7 @@ let searches = 0;
 const toast = (text) => { const box = $("toast"); box.textContent = text; box.className = "show"; clearTimeout(box.timer); box.timer = setTimeout(() => { box.className = ""; }, 4500); };
 const api = async (path, body) => {
   const response = await fetch(`api/${path}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
-  const data = await response.json().catch(() => ({ error: `Error ${response.status}` }));
+  const data = await response.json().catch(() => ({ error: [502, 503, 504].includes(response.status) ? "The app is starting. Try again in a moment." : `Error ${response.status}` }));
   if (!response.ok) throw new Error(t(data.error));
   return data;
 };
@@ -253,7 +253,13 @@ function draw() {
 function open(tab) { view.tab = tab; draw(); if (tab === "discover" && !view.found) search(); }
 $("dialog").addEventListener("click", (event) => { if (event.target === $("dialog")) $("dialog").close(); });
 const source = new EventSource("api/events");
-source.onmessage = (event) => { const first = !state; state = JSON.parse(event.data); if (first || view.tab === "models") update(); };
+source.onmessage = (event) => {
+  const first = !state;
+  const page = state?.page;
+  state = JSON.parse(event.data);
+  if (page && page !== state.page) return location.reload(); // the app was updated
+  if (first || view.tab === "models") update();
+};
 // A redraw between pressing and releasing would swallow the click.
 let pressed = false;
 let late = false;

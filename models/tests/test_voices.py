@@ -63,6 +63,7 @@ class FakeHub:
                     {**common, "id": "max/home-GGUF"},  # its author did not fill in what it is for
                     {**common, "id": "max/picture-GGUF", "pipeline_tag": "text-to-image"},
                     {**common, "id": "max/addition-GGUF", "tags": ["base_model:adapter:max/home"]},
+                    {**common, "id": "mkenfenheuer/evora-GGUF", "pipeline_tag": "text-generation"},
                     {**common, "id": "max/whisper", "pipeline_tag": "automatic-speech-recognition"},
                     {
                         **common,
@@ -95,11 +96,12 @@ async def hub(monkeypatch):
 
 async def test_search_finds_every_author(hub):
     found = await hub.hub.search("llm", " max ", "recommended")
-    assert [m["repo"] for m in found] == ["max/home-GGUF"]
+    assert [m["repo"] for m in found] == ["max/home-GGUF", "mkenfenheuer/evora-GGUF"]
     assert len(hub.queries) == 1 and "pipeline_tag" not in hub.queries[0] and "author" not in hub.queries[0]
     assert [m["repo"] for m in await hub.hub.search("stt", "max", "recommended")] == ["max/whisper-de"]
     hub.queries.clear()
-    await hub.hub.search("llm", "", "recommended")
+    found = await hub.hub.search("llm", "", "recommended")
+    assert [m["repo"] for m in found if "evora" in m["repo"]] == []
     assert "mkenfenheuer" in {q.get("author") for q in hub.queries}
 
 
